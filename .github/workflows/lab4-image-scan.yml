@@ -21,6 +21,21 @@ jobs:
       - name: Build Juice Shop image
         run: docker build -t juice-shop-lab4:pr juice-shop
 
+      - name: Extract SBOM from Juice Shop image
+        run: |
+          container_id=$(docker create juice-shop-lab4:pr)
+          trap 'docker rm "$container_id" >/dev/null' EXIT
+          docker cp "$container_id:/juice-shop/bom.json" ./juice-shop-sbom.json
+          test -s juice-shop-sbom.json
+
+      - name: Upload Juice Shop SBOM
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: juice-shop-sbom
+          path: juice-shop-sbom.json
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Scan image with Trivy
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
@@ -41,3 +56,49 @@ jobs:
           path: trivy-image-results.json
           if-no-files-found: warn
           retention-days: 14
+      - name: Save the image that passed Trivy
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master'
+        run: docker save --output juice-shop-image.tar juice-shop-lab4:pr
+
+      - name: Upload image for publishing
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: scanned-juice-shop-image
+          path: juice-shop-image.tar
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: scan
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    environment: lab4-publish
+    permissions:
+      id-token: write
+
+    steps:
+      - name: Download the scanned image
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: scanned-juice-shop-image
+
+      - name: Load the scanned image
+        run: docker load --input juice-shop-image.tar
+
+      - name: Assume ECR publisher role
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ vars.LAB4_PUBLISH_ROLE_ARN }}
+          aws-region: us-east-1
+
+      - name: Push image to ECR
+        shell: bash
+        run: |
+          account_id=$(aws sts get-caller-identity --query Account --output text)
+          registry="${account_id}.dkr.ecr.us-east-1.amazonaws.com"
+          image="${registry}/lab4-juice-shop:${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          aws ecr get-login-password --region us-east-1 |
+            docker login --username AWS --password-stdin "$registry"
+          docker tag juice-shop-lab4:pr "$image"
+          docker push "$image"
