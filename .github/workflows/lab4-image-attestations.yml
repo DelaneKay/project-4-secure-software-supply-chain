@@ -1,0 +1,91 @@
+name: Lab 4 image attestations
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  attest:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Build and export one OCI image
+        id: image
+        shell: bash
+        run: |
+          docker buildx create --name lab4-attest --driver docker-container
+          docker buildx build --builder lab4-attest --platform linux/amd64 \
+            --provenance=false --sbom=false \
+            --output type=oci,dest=juice-shop.oci.tar juice-shop
+          mkdir oci
+          tar -xf juice-shop.oci.tar -C oci
+          digest=$(jq -er '.manifests | select(length == 1) | .[0] | select(.mediaType == "application/vnd.oci.image.manifest.v1+json") | .digest' oci/index.json)
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          cp "oci/blobs/sha256/${digest#sha256:}" image-manifest.json
+          printf '%s  image-manifest.json\n' "${digest#sha256:}" | sha256sum --check
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+      - name: Extract the embedded CycloneDX SBOM
+        shell: bash
+        run: |
+          # Walk layers from newest to oldest to locate the SBOM in the OCI image.
+          jq -er '.layers | reverse | .[].digest' image-manifest.json > layer-digests.txt
+          while IFS= read -r layer; do
+            [[ "$layer" =~ ^sha256:[a-f0-9]{64}$ ]]
+            if tar -xOf "oci/blobs/sha256/${layer#sha256:}" juice-shop/bom.json > juice-shop-sbom.json 2>/dev/null; then
+              break
+            fi
+          done < layer-digests.txt
+          jq -e '.bomFormat == "CycloneDX" and (.components | length > 0)' juice-shop-sbom.json
+
+      - name: Sign build provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-name: juice-shop-lab4
+          subject-digest: ${{ steps.image.outputs.digest }}
+
+      - name: Sign the CycloneDX SBOM
+        id: sbom
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-name: juice-shop-lab4
+          subject-digest: ${{ steps.image.outputs.digest }}
+          sbom-path: juice-shop-sbom.json
+
+      - name: Verify both attestations for the image manifest
+        shell: bash
+        env:
+          SBOM_BUNDLE: ${{ steps.sbom.outputs.bundle-path }}
+        run: |
+          sbom_type=$(jq -er '.dsseEnvelope.payload | @base64d | fromjson | .predicateType | select(test("cyclonedx"; "i"))' "$SBOM_BUNDLE")
+          signer="$GITHUB_REPOSITORY/.github/workflows/lab4-image-attestations.yml"
+          gh attestation verify image-manifest.json --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$signer" --source-ref refs/heads/master \
+            --predicate-type https://slsa.dev/provenance/v1 --format json > provenance-verification.json
+          gh attestation verify image-manifest.json --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$signer" --source-ref refs/heads/master \
+            --predicate-type "$sbom_type" --format json > sbom-verification.json
+
+      - name: Upload attestation evidence
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: image-attestation-evidence
+          path: |
+            image-manifest.json
+            juice-shop-sbom.json
+            provenance-verification.json
+            sbom-verification.json
+          if-no-files-found: error
+          retention-days: 14
