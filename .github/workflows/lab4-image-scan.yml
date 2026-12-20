@@ -21,6 +21,21 @@ jobs:
       - name: Build Juice Shop image
         run: docker build -t juice-shop-lab4:pr juice-shop
 
+      - name: Extract SBOM from Juice Shop image
+        run: |
+          container_id=$(docker create juice-shop-lab4:pr)
+          trap 'docker rm "$container_id" >/dev/null' EXIT
+          docker cp "$container_id:/juice-shop/bom.json" ./juice-shop-sbom.json
+          test -s juice-shop-sbom.json
+
+      - name: Upload Juice Shop SBOM
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: juice-shop-sbom
+          path: juice-shop-sbom.json
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Scan image with Trivy
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
