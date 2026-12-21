@@ -104,7 +104,7 @@ I used Ubuntu inside WSL for Bash and the Docker CLI. The Linux CLI talked to Do
 
 ## 02. Make dependency resolution reviewable
 
-Both npm configurations disabled lockfiles and both ignore files excluded them. I set package-lock=true, removed those ignore entries, and generated npm lockfiles for the application and frontend. I changed the frontend postinstall from npm install to npm ci. The first Docker change used npm ci --omit=dev and dropped npm dedupe. The later build installed the locked build tools before pruning development dependencies. PR #5 merged the initial lockfile work.
+Both npm configurations disabled lockfiles and both ignore files excluded them. I set package-lock=true, removed those ignore entries, and generated npm lockfiles for the application and frontend. I changed the frontend postinstall from npm install to npm ci. The first Docker change used npm ci --omit=dev and dropped npm dedupe. The later build installed the locked build tools before pruning development dependencies. [Pull request #5 (PR #5)](https://github.com/DelaneKay/project-4-secure-software-supply-chain/pull/5) added lockfiles for both Juice Shop and its frontend so repeated builds could install the same dependency versions.
 
 ### Commands
 
@@ -927,7 +927,7 @@ The staged override and lockfile went through a branch and CI. The later report 
 
 ## 09. Isolate the base-image and lockfile changes
 
-[Pull request #23 (PR #23)](https://github.com/DelaneKay/project-4-secure-software-supply-chain/pull/23) proposed updating the pinned image digests for the Node.js 24 build stage and the distroless runtime stage. The number 23 identifies this proposal in the Project 4 repository. A first HTTP request raced startup and returned 000. The retry after the server was listening returned 200. Separately, npm lookups saw 404s or timeouts while curl sometimes reached the registry. A fresh npm cache and a longer Node connection-family attempt timeout verified tar 7.5.24. PR #24 changed only the version, resolved URL, and integrity fields for tar. PR #25 combined the two changes. I compared advisory IDs rather than inferring the effect from totals alone.
+[Pull request #23 (PR #23)](https://github.com/DelaneKay/project-4-secure-software-supply-chain/pull/23) proposed updating the pinned image digests for the Node.js 24 build stage and the distroless runtime stage. The number after # identifies each proposal in the Project 4 repository. A first HTTP request raced startup and returned 000. The retry after the server was listening returned 200. Separately, npm lookups saw 404s or timeouts while curl sometimes reached the registry. A fresh npm cache and a longer Node connection-family attempt timeout verified tar 7.5.24. [Pull request #24 (PR #24)](https://github.com/DelaneKay/project-4-secure-software-supply-chain/pull/24) updated tar from 7.5.23 to 7.5.24. The lockfile recorded the new version, download URL and integrity hash. [Pull request #25 (PR #25)](https://github.com/DelaneKay/project-4-secure-software-supply-chain/pull/25) combined the refreshed base images and tar 7.5.24 in one build to measure their joint effect on the scan. I compared advisory IDs rather than inferring the effect from totals alone.
 
 ### Commands
 
@@ -946,11 +946,11 @@ git --no-pager diff -- juice-shop/package-lock.json
 | December image | High | Critical | Total |
 | --- | ---: | ---: | ---: |
 | Original baseline | 44 | 5 | 49 |
-| PR #23, base image refresh | 40 | 5 | 45 |
-| PR #24, tar update on the older images | 43 | 5 | 48 |
-| PR #25, both changes | 39 | 5 | 44 |
+| [PR #23](https://github.com/DelaneKay/project-4-secure-software-supply-chain/pull/23), base image refresh | 40 | 5 | 45 |
+| [PR #24](https://github.com/DelaneKay/project-4-secure-software-supply-chain/pull/24), tar update on the older images | 43 | 5 | 48 |
+| [PR #25](https://github.com/DelaneKay/project-4-secure-software-supply-chain/pull/25), both changes | 39 | 5 | 44 |
 
-PR #24 isolated the removal of CVE-2026-140242. PR #25 also removed four OS finding rows for libc6, libssl3t64 and libzstd1. PR #23 had not been merged into master when PR #24 was cut, which explained why comparing those two reports alone made the total rise. The integrated result still failed the configured gate.
+[PR #24](https://github.com/DelaneKay/project-4-secure-software-supply-chain/pull/24) isolated the removal of CVE-2026-140242. [PR #25](https://github.com/DelaneKay/project-4-secure-software-supply-chain/pull/25) also removed four OS finding rows for libc6, libssl3t64 and libzstd1. [PR #23](https://github.com/DelaneKay/project-4-secure-software-supply-chain/pull/23) had not been merged into master when [PR #24](https://github.com/DelaneKay/project-4-secure-software-supply-chain/pull/24) was cut, which explained why comparing those two reports alone made the total rise. The integrated result still failed the configured gate.
 
 
 
@@ -958,7 +958,7 @@ PR #24 isolated the removal of CVE-2026-140242. PR #25 also removed four OS find
 
 ## 10. Publish the SBOM and Trivy report
 
-PR #26 extracted bom.json from a stopped container created from the same local image tag used by Trivy. The SBOM was uploaded before scanning. Trivy completed, created JSON, then returned 1 under the configured gate. The report upload used always(), so the failed check retained its evidence. This run listed 417 CycloneDX 1.6 components and 49 findings on its own image. The 44-finding integration image came from PR #25. After these comparison exercises I kept Juice Shop as the scan-only demonstration and stopped dependency changes.
+[Pull request #26 (PR #26)](https://github.com/DelaneKay/project-4-secure-software-supply-chain/pull/26) added a step to publish the software bill of materials (SBOM) before the scan could fail. The workflow extracted bom.json from a stopped container created from the same local image tag used by Trivy. The SBOM was uploaded before scanning. Trivy completed, created JSON, then returned 1 under the configured gate. The report upload used always(), so the failed check retained its evidence. This run listed 417 CycloneDX 1.6 components and 49 findings on its own image. The 44-finding integration image came from [PR #25](https://github.com/DelaneKay/project-4-secure-software-supply-chain/pull/25). After these comparison exercises I kept Juice Shop as the scan-only demonstration and stopped dependency changes.
 
 ### Commands
 
@@ -985,7 +985,7 @@ The SBOM describes the inventory. The vulnerability report records the scanner's
 
 ## 11. Separate ECR publishing from Terraform administration
 
-PR #27 added a separate publisher role. Its exact OIDC subject was tied to lab4-publish, which was restricted to master. ECR image operations were scoped to lab4-juice-shop, with the authorization token call using the wildcard resource. An early saved plan applied zero changes because master still lacked the file. After merging, I checked that the file existed before saving a fresh plan. I applied the reviewed role and inline policy plan and stored the resulting ARN as the LAB4_PUBLISH_ROLE_ARN environment variable. PR #28 used a dispatch-only STS check. Its successful assumed-role ARN confirmed short-lived credentials for the intended role.
+[Pull request #27 (PR #27)](https://github.com/DelaneKay/project-4-secure-software-supply-chain/pull/27) created a dedicated AWS role so GitHub Actions could publish images to the lab repository without using the Terraform administrator role. Its exact OIDC subject was tied to lab4-publish, which was restricted to master. ECR image operations were scoped to lab4-juice-shop, with the authorization token call using the wildcard resource. An early saved plan applied zero changes because master still lacked the file. After merging, I checked that the file existed before saving a fresh plan. I applied the reviewed role and inline policy plan and stored the resulting ARN as the LAB4_PUBLISH_ROLE_ARN environment variable. [Pull request #28 (PR #28)](https://github.com/DelaneKay/project-4-secure-software-supply-chain/pull/28) added a manually triggered identity check. It asked AWS Security Token Service (STS) which role the workflow had assumed. Its successful assumed-role ARN confirmed short-lived credentials for the intended role.
 
 ### Commands
 
@@ -1107,7 +1107,7 @@ jobs:
 
 ## 12. Prove that a failed scan blocks release
 
-PR #29 saved the exact scanned image for a separate publisher job only after scan success on a manual master run. The publisher alone received the OIDC permission. It would load the same image and use a unique ECR tag composed of commit, run ID and attempt. On run 50656917049 the scan failed, both reports were retained, and the handoff and publisher were skipped. IAM simulation allowed PutImage on the lab repository and implicitly denied a different ARN. That simulation tested policy scope. An actual successful push remains untested.
+[Pull request #29 (PR #29)](https://github.com/DelaneKay/project-4-secure-software-supply-chain/pull/29) made a passing Trivy scan a prerequisite for publishing. On a manual run from master, the workflow hands the same image to the publisher only if the scan passes. The publisher alone received the OIDC permission. It would load the same image and use a unique ECR tag composed of commit, run ID and attempt. On run 50656917049 the scan failed, both reports were retained, and the handoff and publisher were skipped. IAM simulation allowed PutImage on the lab repository and implicitly denied a different ARN. That simulation tested policy scope. An actual successful push remains untested.
 
 ### Commands
 
@@ -1246,7 +1246,7 @@ jobs:
 
 ## 13. Sign and verify the OCI manifest and its SBOM
 
-PR #30 added a separate manual build on master. Buildx exported a single linux/amd64 OCI image. I used the OCI index to locate its manifest and verified the SHA-256 of the raw manifest bytes. The workflow extracted the embedded CycloneDX SBOM from that build and signed two attestations against the same manifest digest. GitHub CLI verified the signatures and constrained the trusted repository, signer workflow, source ref and predicate type. Both verification steps passed in run 50662775683. This was a separate build and digest from the gated scan run.
+[Pull request #30 (PR #30)](https://github.com/DelaneKay/project-4-secure-software-supply-chain/pull/30) added a separate manual build on master to sign and verify two records for one image digest. The provenance describes how the image was built, and the SBOM lists its components. Buildx exported a single linux/amd64 OCI image. I used the OCI index to locate its manifest and verified the SHA-256 of the raw manifest bytes. The workflow extracted the embedded CycloneDX SBOM from that build and signed two attestations against the same manifest digest. GitHub CLI verified the signatures and constrained the trusted repository, signer workflow, source ref and predicate type. Both verification steps passed in run 50662775683. This was a separate build and digest from the gated scan run.
 
 ### Commands
 
@@ -1377,7 +1377,7 @@ jobs:
 
 | Symptom | Diagnosis and correction | Evidence |
 | --- | --- | --- |
-| Lockfiles absent from Git status | npm disabled lockfiles and Git ignored both paths. I enabled generation and removed the ignore entries. | Both tracked lockfiles and PR #5. |
+| Lockfiles absent from Git status | npm disabled lockfiles and Git ignored both paths. I enabled generation and removed the ignore entries. | Both tracked lockfiles and [PR #5](https://github.com/DelaneKay/project-4-secure-software-supply-chain/pull/5). |
 | Git author identity unknown | I set the repository commit identity before retrying. | The lockfile commit appeared on the branch after the retry. |
 | Terraform provider registry timeout | A validation message alone did not establish successful initialization. I checked the initializer and retried before relying on the plan. | Provider lockfile and saved plan. |
 | AWS credentials could not be loaded | The job lacked the configured role ARN input. I set the environment variable consumed by the workflow and reran the identity check. | STS returned the expected assumed role. |
