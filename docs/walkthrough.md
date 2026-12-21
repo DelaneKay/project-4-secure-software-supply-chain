@@ -57,6 +57,8 @@ I applied the same least-privilege and verification principles from my earlier s
 
 ## Trust boundaries
 
+A pull request (PR) is a proposal to merge changes from one branch into another. It lets reviewers inspect the changes and check automated test results before merging. GitHub assigns each pull request a number within the repository.
+
 | Boundary | How I checked it |
 | --- | --- |
 | WSL to Docker Desktop | Docker client and server information plus a loopback-only HTTP smoke test. |
@@ -925,7 +927,7 @@ The staged override and lockfile went through a branch and CI. The later report 
 
 ## 09. Isolate the base-image and lockfile changes
 
-PR #23 refreshed the two base-image digests. A first HTTP request raced startup and returned 000. The retry after the server was listening returned 200. Separately, npm lookups saw 404s or timeouts while curl sometimes reached the registry. A fresh npm cache and a longer Node connection-family attempt timeout verified tar 7.5.24. PR #24 changed only the version, resolved URL, and integrity fields for tar. PR #25 combined the two changes. I compared advisory IDs rather than inferring the effect from totals alone.
+[Pull request #23 (PR #23)](https://github.com/DelaneKay/project-4-secure-software-supply-chain/pull/23) proposed updating the pinned image digests for the Node.js 24 build stage and the distroless runtime stage. The number 23 identifies this proposal in the Project 4 repository. A first HTTP request raced startup and returned 000. The retry after the server was listening returned 200. Separately, npm lookups saw 404s or timeouts while curl sometimes reached the registry. A fresh npm cache and a longer Node connection-family attempt timeout verified tar 7.5.24. PR #24 changed only the version, resolved URL, and integrity fields for tar. PR #25 combined the two changes. I compared advisory IDs rather than inferring the effect from totals alone.
 
 ### Commands
 
